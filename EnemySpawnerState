@@ -1,0 +1,106 @@
+// Weizhao Bi: Developed an enemy spawner state utilizing Coroutines and LeanPool for optimized memory management.
+
+using UnityEngine;
+using System.Collections;
+using William.Enemies.StateMachine;
+using Lean.Pool; // External Object Pooling library for optimization
+
+namespace William.Enemies
+{
+    public class EnemySpawnerState : State
+    {
+        protected D_EnemySpawnerState stateData; // Configuration data for the spawner
+        private Coroutine spawnCoroutine; // Reference to the active spawning coroutine
+
+        // Flag to indicate when the spawning process is completely finished
+        public bool isSpawnComplete = false;
+
+        public EnemySpawnerState(Entity entity, FiniteStateMachine stateMachine, string animBoolName, D_EnemySpawnerState stateData) 
+            : base(entity, stateMachine, animBoolName)
+        {
+            this.stateData = stateData;
+        }
+
+        public override void Enter()
+        {
+            base.Enter();
+            isSpawnComplete = false;
+
+            if (stateData.spawnPrefab == null)
+            {
+                Debug.LogError("SpawnPrefab is missing! Cannot initialize enemy spawning sequence.");
+                return;
+            }
+
+            stateData.currentSpawnCount = 0;
+            
+            // Initiate the spawning coroutine via the base entity MonoBehavior
+            spawnCoroutine = entity.StartCoroutine(SpawnEnemies());
+        }
+
+        public override void Exit()
+        {
+            base.Exit();
+
+            // Safely terminate the coroutine to prevent ghost execution if the entity is destroyed
+            if (spawnCoroutine != null)
+            {
+                entity.StopCoroutine(spawnCoroutine);
+                spawnCoroutine = null;
+            }
+        }
+
+        public override void LogicUpdate()
+        {
+            base.LogicUpdate();
+
+            // Evaluate spawn progression
+            isSpawnComplete = (stateData.currentSpawnCount >= stateData.maxSpawnCount);
+        }
+
+        private IEnumerator SpawnEnemies()
+        {
+            while (stateData.currentSpawnCount < stateData.maxSpawnCount)
+            {
+                SpawnEnemy(); 
+                stateData.currentSpawnCount++;
+
+                // BUG FIX: Corrected the interval logic
+                if (stateData.spawnInterval > 0)
+                {
+                    yield return new WaitForSeconds(stateData.spawnInterval);
+                }
+                else
+                {
+                    // Yield for one frame to prevent blocking the main thread if interval is zero
+                    yield return null; 
+                }
+            }
+
+            isSpawnComplete = true;
+        }
+
+        private void SpawnEnemy()
+        {
+            if (stateData.spawnPrefab != null)
+            {
+                // Calculate a randomized spawn location within the designated range
+                Vector3 spawnPosition = entity.transform.position + new Vector3(
+                    Random.Range(-stateData.spawnRange, stateData.spawnRange),
+                    0f,
+                    Random.Range(-stateData.spawnRange, stateData.spawnRange)
+                );
+
+                // Instantiate from the object pool rather than destroying/creating to optimize garbage collection
+                GameObject spawnedEnemy = LeanPool.Spawn(
+                    stateData.spawnPrefab, 
+                    spawnPosition, 
+                    Quaternion.identity
+                );
+
+                // Detach from the parent hierarchy to ensure independent movement
+                spawnedEnemy.transform.SetParent(null);
+            }
+        }
+    }
+}
