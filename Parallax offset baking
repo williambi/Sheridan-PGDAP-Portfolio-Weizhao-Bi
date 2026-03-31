@@ -1,0 +1,90 @@
+// Weizhao Bi: Developed custom Editor tool for Parallax offset baking
+
+using UnityEngine;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+public class ParallaxLayer : MonoBehaviour
+{
+    [Header("Parallax Settings")]
+    [Tooltip("Horizontal parallax strength. Negative values = background (moves slower). Positive values = foreground (moves faster).")]
+    [Range(-1f, 1f)]
+    public float parallaxX = 0f;
+
+    [Tooltip("Vertical parallax strength. Keep at 0 to prevent background from moving up/down and exposing the bottom edge.")]
+    [Range(-1f, 1f)]
+    public float parallaxY = 0f;
+
+    private Vector3 startPos;
+    private Camera cam;
+
+    void Start()
+    {
+        startPos = transform.position;
+        cam = Camera.main;
+    }
+
+    void LateUpdate()
+    {
+        if (cam == null) return;
+
+        // Calculate independent X and Y parallax movement
+        float distX = cam.transform.position.x * parallaxX;
+        float distY = cam.transform.position.y * parallaxY;
+
+        transform.position = new Vector3(startPos.x + distX, startPos.y + distY, startPos.z);
+    }
+
+#if UNITY_EDITOR
+
+    // Editor Tool: Auto-calculate pre-offset
+
+    public void BakeParallaxOffset()
+    {
+        // Fetch the active Scene View camera
+        if (SceneView.lastActiveSceneView == null || SceneView.lastActiveSceneView.camera == null)
+        {
+            Debug.LogWarning("Boss, please click inside the Scene view to activate the camera first!");
+            return;
+        }
+
+        Camera sceneCam = SceneView.lastActiveSceneView.camera;
+        Vector3 desiredPos = transform.position;
+
+        // Reverse-calculate the real starting position based on current Scene View perspective
+        float realStartX = desiredPos.x - (sceneCam.transform.position.x * parallaxX);
+        float realStartY = desiredPos.y - (sceneCam.transform.position.y * parallaxY);
+
+        // Allow Ctrl+Z to undo
+        Undo.RecordObject(transform, "Bake Parallax Offset");
+        
+        // Apply the offset
+        transform.position = new Vector3(realStartX, realStartY, desiredPos.z);
+        
+        Debug.Log($"<color=cyan>[Parallax Setup] Success! Object offset baked. New starting position: X:{realStartX}, Y:{realStartY}</color>");
+    }
+#endif
+}
+
+// Custom Inspector Button Auto Position Object in Scene
+
+#if UNITY_EDITOR
+[CustomEditor(typeof(ParallaxLayer))]
+public class ParallaxLayerEditor : Editor
+{
+    public override void OnInspectorGUI()
+    {
+        DrawDefaultInspector();
+
+        ParallaxLayer script = (ParallaxLayer)target;
+        GUILayout.Space(15);
+        
+        // The magic button in the Inspector
+        if (GUILayout.Button("Bake Parallax Offset (from Scene View)", GUILayout.Height(40)))
+        {
+            script.BakeParallaxOffset();
+        }
+    }
+}
+#endif
