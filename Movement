@@ -1,0 +1,189 @@
+// Weizhao Bi: Engineered a modular Movement core component for handling 2D physics, vector math, and optimized memory allocation.
+
+using UnityEngine;
+
+namespace William.CoreSystem
+{
+    public class Movement : CoreComponent
+    {
+        public Rigidbody2D RB { get; private set; }
+        public int FacingDirection { get; private set; }
+        public bool CanSetVelocity { get; set; }
+        public Vector2 CurrentVelocity { get; private set; }
+        
+        public float Drag
+        {
+            get => RB.linearDamping;
+            set => RB.linearDamping = value;
+        }
+        
+        // Pre-allocated workspace to prevent garbage collection (GC) spikes during frequent physics calculations
+        private Vector2 workspace;
+        private float defaultDrag = 0f;
+
+        protected override void Awake()
+        {
+            base.Awake();
+            RB = GetComponentInParent<Rigidbody2D>();
+            
+            if (RB == null)
+            {
+                Debug.LogError($"[Movement Core] Rigidbody2D component not found on the parent object of {gameObject.name}");
+            }
+
+            FacingDirection = 1;
+            CanSetVelocity = true;
+            RB.linearDamping = defaultDrag;
+        }
+
+        public override void LogicUpdate()
+        {
+            if (RB != null)
+            {
+                // Maintain a velocity snapshot for external states (e.g., Animation, Conditions) to ensure data consistency per frame
+                CurrentVelocity = RB.linearVelocity;
+            }
+        }
+        
+        public void SetDefaultDrag()
+        {
+            if (RB != null) RB.linearDamping = defaultDrag; 
+        }
+
+        public void SetVelocityZero()
+        {
+            if (RB == null) return;
+            workspace = Vector2.zero;
+            SetFinalVelocity();
+        }
+
+        public void SetVelocity(float velocity, Vector2 angle, int direction)
+        {
+            if (RB == null) return;
+            angle.Normalize();
+            workspace.Set(angle.x * velocity * direction, angle.y * velocity);
+            SetFinalVelocity();
+        }
+
+        public void SetVelocity(float velocity, Vector2 direction)
+        {
+            if (RB == null) return;
+            workspace = direction * velocity;
+            SetFinalVelocity();
+        }
+
+        public void SetVelocityX(float velocity)
+        {
+            if (RB == null) return;
+            // Retain the actual physical Y-axis velocity to prevent overriding gravity
+            workspace.Set(velocity, RB.linearVelocity.y);
+            SetFinalVelocity();
+        }
+
+        public void SetVelocityY(float velocity)
+        {
+            if (RB == null) return;
+            // Retain the actual physical X-axis velocity to prevent overriding horizontal momentum
+            workspace.Set(RB.linearVelocity.x, velocity);
+            SetFinalVelocity();
+        }
+
+        public void MoveOnSlope(float velocity, Vector2 slopePerp)
+        {
+            if (RB == null) return;
+            workspace.Set(velocity * slopePerp.x, velocity * slopePerp.y);
+            SetFinalVelocity();
+        }
+
+        public void MoveTowards(Vector3 targetPosition, float speed, Transform entityTransform)
+        {
+            if (RB == null) return;
+            
+            float direction = Mathf.Sign(targetPosition.x - entityTransform.position.x);
+            SetVelocityX(speed * direction);
+            
+            if (direction != FacingDirection)
+            {
+                Flip();
+            }
+        }
+        
+        public void DoubleMoveTowards(Vector3 targetPosition, float speed, Transform entityTransform)
+        {
+            if (RB == null) return;
+            
+            // Re-engineered to properly double the speed scalar instead of the distance sign
+            float direction = Mathf.Sign(targetPosition.x - entityTransform.position.x);
+            SetVelocityX(speed * 2f * direction); 
+            
+            if (direction != FacingDirection)
+            {
+                Flip();
+            }
+        }
+
+        public void IncreaseVelocityByPercentage(float percentage)
+        {
+            if (RB == null) return;
+            // Optimized scalar multiplication based on the real-time physical velocity
+            workspace = RB.linearVelocity * (1f + (percentage / 100f));
+            SetFinalVelocity();
+        }
+
+        public void DecreaseVelocityByPercentage(float percentage)
+        {
+            if (RB == null) return;
+            workspace = RB.linearVelocity * (1f - (percentage / 100f));
+            SetFinalVelocity();
+        }
+
+        private void SetFinalVelocity()
+        {
+            if (CanSetVelocity && RB != null)
+            {
+                RB.linearVelocity = workspace;
+                CurrentVelocity = workspace; // Synchronize the snapshot immediately
+            }
+        }
+
+        public void CheckIfShouldFlip(int xInput)
+        {
+            if (RB == null) return;
+            if (xInput != 0 && xInput != FacingDirection)
+            {
+                Flip();
+            }
+        }
+
+        public void Flip()
+        {
+            if (RB != null)
+            {
+                FacingDirection *= -1;
+                RB.transform.Rotate(0.0f, 180.0f, 0.0f);
+            }
+        }
+        
+        public void SetInitialFacingDirection(int direction)
+        {
+            if (direction == 0)
+            {
+                Debug.LogWarning("[Movement Core] Initial direction cannot be 0. Defaulting to 1.");
+                direction = 1;
+            }
+
+            if (direction != FacingDirection)
+            {
+                Flip(); 
+            }
+        }
+
+        public Vector2 FindRelativePoint(Vector2 offset)
+        {
+            if (RB == null) return Vector2.zero;
+            // Flip the X offset based on the current facing direction to maintain relative positioning
+            offset.x *= FacingDirection;
+            return (Vector2)transform.position + offset;
+        }
+    }
+}
