@@ -1,0 +1,81 @@
+// Weizhao Bi: Implemented a Finite State Machine (FSM) for enemy AI behavior and event-driven health management.
+
+using UnityEngine;
+using William.Enemies.StateMachine;
+using Lean.Pool;
+
+namespace William.Enemies.Spider
+{
+    public class Spider : Entity
+    {
+        // State instances
+        public Spider_IdleState idleState { get; private set; }
+        public Spider_MoveState moveState { get; private set; }
+        public Spider_PlayerDetectedState playerDetectedState { get; private set; }
+        public Spider_ChargeState chargeState { get; private set; }
+        public Spider_LookForPlayerState lookForPlayerState { get; private set; }
+        public Spider_MeleeAttackState  meleeAttackState { get; private set; }
+        public Spider_StunState stunState { get; private set; }
+        public Spider_DeadState deadState { get; private set; }
+        public Spider_EnemySpawnerState enemySpawnerState { get; private set; }
+
+        [Header("State Data Configurations")]
+        [SerializeField] private D_IdleState idleStateData;
+        [SerializeField] private D_MoveState moveStateData;
+        [SerializeField] private D_PlayerDetectedState playerDetectedData;
+        [SerializeField] private D_ChargeState chargeStateData;
+        [SerializeField] private D_LookForPlayerState lookForPlayerStateData;
+        [SerializeField] private D_MeleeAttackState meleeAttackStateData;
+        [SerializeField] private D_StunState stunStateData;
+        [SerializeField] private D_DeadState deadStateData;
+        [SerializeField] private D_EnemySpawnerState enemySpawnerStateData;
+    
+        [SerializeField] private PolygonCollider2D attackArea;
+
+        public override void Awake()
+        {
+            base.Awake();
+            
+            // Initialize all possible states for this entity
+            moveState = new Spider_MoveState(this, stateMachine, "move", moveStateData, this);
+            idleState = new Spider_IdleState(this, stateMachine, "idle", idleStateData, this);
+            playerDetectedState = new Spider_PlayerDetectedState(this, stateMachine, "playerDetected", playerDetectedData, this);
+            chargeState = new Spider_ChargeState(this, stateMachine,"charge", chargeStateData, this);
+            lookForPlayerState = new Spider_LookForPlayerState(this, stateMachine,"lookForPlayer", lookForPlayerStateData, this);
+            meleeAttackState = new Spider_MeleeAttackState(this, stateMachine,"meleeAttack", attackArea, meleeAttackStateData, this);
+            stunState = new Spider_StunState(this, stateMachine,"stun", stunStateData, this);
+            deadState = new Spider_DeadState(this, stateMachine, "dead", deadStateData, this);
+            enemySpawnerState = new Spider_EnemySpawnerState(this, stateMachine, "enemySpawner", enemySpawnerStateData, this);
+            
+            // Subscribe to health events
+            statsManager.OnHealthZero += HandleHealthZero;
+        }
+
+        private void Start()
+        {
+            stateMachine.Initialize(moveState);
+        }
+
+        private void HandlePoiseZero()
+        {
+            stateMachine.ChangeState(stunState);
+        }
+        
+        private void HandleHealthZero()
+        {
+            // Transition to the spawner state to release spiderlings upon death
+            stateMachine.ChangeState(enemySpawnerState); 
+        }
+
+        private void OnDestroy()
+        {
+            // BUG FIX: Unsubscribe from the event to prevent memory leaks
+            statsManager.OnHealthZero -= HandleHealthZero;    
+        }
+
+        public override void OnDrawGizmos()
+        {
+            base.OnDrawGizmos();
+        }
+    }
+}
